@@ -7,8 +7,6 @@
 //   node tools/admin.mjs list
 // Admin rights can only be given here, never from the website.
 import '../src/loadConfig.js';
-import { existsSync } from 'fs';
-if (!process.env.DATA_DIR && existsSync('/var/db/turbomarbles')) process.env.DATA_DIR = '/var/db/turbomarbles';
 const { openStore, setAdmin, adminSearch } = await import('../src/Store.js');
 const [cmd, name] = process.argv.slice(2);
 if (!openStore()) { console.error('Could not open the store (DATA_DIR?).'); process.exit(1); }

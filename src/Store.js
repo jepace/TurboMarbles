@@ -17,7 +17,7 @@
 // If node:sqlite is unavailable (Node too old), the store is disabled: games
 // still work, and identity/stats actions answer STATS_UNAVAILABLE.
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
-import { mkdirSync } from 'fs';
+import { mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { gzipSync, gunzipSync } from 'zlib';
 
@@ -25,7 +25,8 @@ let db = null;
 let disabledReason = null;
 
 // Default: data/ next to src/ (the rc.d script sets DATA_DIR=/var/db/turbomarbles).
-const DEFAULT_DIR = new URL('../data/', import.meta.url).pathname;
+// The live server's folder when it exists (rc.d default), so every tool finds the real database with no setup.
+const DEFAULT_DIR = existsSync('/var/db/turbomarbles') ? '/var/db/turbomarbles' : new URL('../data/', import.meta.url).pathname;
 export function openStore(dir = process.env.DATA_DIR || DEFAULT_DIR, file = 'turbomarbles.sqlite') {
   if (db) return true;
   let DatabaseSync;

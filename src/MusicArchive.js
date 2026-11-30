@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync, readdirSync, unlinkSync, existsSync } from 'f
 import { join } from 'path';
 
 const KEEP = 2;
-export const musicDir = () => join(process.env.DATA_DIR || new URL('../data/', import.meta.url).pathname, 'music');
+export const musicDir = () => join(process.env.DATA_DIR || (existsSync('/var/db/turbomarbles') ? '/var/db/turbomarbles' : new URL('../data/', import.meta.url).pathname), 'music');
 const slug = s => String(s ?? 'song').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'song';
 const FFMPEG = () => process.env.FFMPEG || ['/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find(p => existsSync(p));
 
