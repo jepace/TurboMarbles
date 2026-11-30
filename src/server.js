@@ -104,7 +104,7 @@ app.use('/vendor/webauthn', express.static(join(__dirname, '..', 'node_modules',
 app.post('/music-upload', express.raw({ type: () => true, limit: '80mb' }), async (req, res) => {
   if (!recordKeyOk(req.query.key) && !recordTokenOk(req.query.token, req.query.game)) return res.status(403).end();
   if (!req.body?.length) return res.status(400).end();
-  try { const path = await saveRecording(req.body, { song: req.query.song, game: req.query.game, mime: req.headers['content-type'] ?? '' }); console.log('[music] saved', path, 'from', req.ip, req.query.key ? '(record key)' : '(room token)', JSON.stringify((req.headers['user-agent'] ?? '').slice(0, 120))); res.json({ ok: true }); }
+  try { const path = await saveRecording(req.body, { song: req.query.song, game: req.query.game, mime: req.headers['content-type'] ?? '' }); console.log('[music] saved', path, 'from', clientIp(req), req.query.key ? '(record key)' : '(room token)', JSON.stringify((req.headers['user-agent'] ?? '').slice(0, 120))); res.json({ ok: true }); }
   catch (err) { console.error('[music] save failed', err); res.status(500).end(); }
 });
 // Between shows the stream page asks for a short break (stream page break=<seconds>):
