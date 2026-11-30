@@ -382,7 +382,7 @@ export function handleAccountAction(ws, msg, { send, cleanName, onOpenGame, room
       store.addReport(me.id, target, msg.context, msg.body);
       return send(ws, { event: 'reported' });
     }
-    // ---- Admin: an admin account, unlocked with its password for 30 minutes ----
+    // ---- Admin: any signed-in admin account (the unlock step is gone; adminUnlock kept for old pages) ----
     case 'adminUnlock': {
       if (!needMe() || !store.isAdmin(me.id)) return err('FORBIDDEN', 'Not allowed.');
       if (limited('loginFail', ip)) return err('RATE_LIMITED', 'Too many tries.');
@@ -394,7 +394,6 @@ export function handleAccountAction(ws, msg, { send, cleanName, onOpenGame, room
     case 'adminResetRating': case 'adminDelete': case 'adminReports': case 'adminResolve':
     case 'adminSettings': case 'adminSaveSettings': {
       if (!needMe() || !store.isAdmin(me.id)) return err('FORBIDDEN', 'Not allowed.');
-      if (!(ws._adminUntil > Date.now())) return send(ws, { event: 'adminLocked' });
       return adminAction(ws, me, msg, { send, err, cleanName, serverStatus, streamStatus });
     }
     case 'leaderboard':

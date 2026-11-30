@@ -208,7 +208,7 @@ old colour names, `spaceName`/`parseSpaceName`, are still accepted by the tools.
   `chatEverySec`, skips the backlog); messages go to the AI as untrusted `<chat>` input and to the page (`streamChat`).
   Bonk counts (game + session) feed both commentators. Tests: `node test/ai.mjs` (fake clients, no network).
 - Admin: `turbomarbles-admin grant <name>` (on the server, any directory; finds the live database itself) makes an account an admin; the Admin page (side menu)
-  unlocks with the password for 30 minutes: reports inbox, players (ban/unban, rename, reset rating, delete),
+  opens straight away for a signed-in admin: reports inbox, players (ban/unban, rename, reset rating, delete),
   server status and recent errors. Players report others from the game's player list (⚑) and from a friend's chat.
 - Analysis numbers are all **equity** (decimals of the stake; losing a game = 1.0): a move's win-chance
   loss x shows as 2x; errors 0.06–0.20, blunders ≥ 0.20, for moves and cube alike. Plain chances
