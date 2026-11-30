@@ -73,6 +73,7 @@ fi
 # Install the RC script and log rotation config.
 sudo mkdir -p "${JAIL_ROOT}/usr/local/etc/rc.d" "${JAIL_ROOT}/etc/newsyslog.conf.d"
 sudo install -m 755 "${SRC}/rc.d/turbomarbles" "${JAIL_ROOT}/usr/local/etc/rc.d/turbomarbles"
+sudo install -m 755 "${SRC}/rc.d/turbomarbles-admin" "${JAIL_ROOT}/usr/local/bin/turbomarbles-admin"
 sudo install -m 644 "${SRC}/rc.d/turbomarbles.newsyslog.conf" \
     "${JAIL_ROOT}/etc/newsyslog.conf.d/turbomarbles.conf"
 

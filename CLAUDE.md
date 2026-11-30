@@ -207,7 +207,7 @@ old colour names, `spaceName`/`parseSpaceName`, are still accepted by the tools.
   `src/YouTubeChat.js` (Data API key; finds the live chat from a channel handle or stream URL, polls every
   `chatEverySec`, skips the backlog); messages go to the AI as untrusted `<chat>` input and to the page (`streamChat`).
   Bonk counts (game + session) feed both commentators. Tests: `node test/ai.mjs` (fake clients, no network).
-- Admin: `node tools/admin.mjs grant <name>` (server only) makes an account an admin; the Admin page (side menu)
+- Admin: `turbomarbles-admin grant <name>` (on the server, any directory; finds the live database itself) makes an account an admin; the Admin page (side menu)
   unlocks with the password for 30 minutes: reports inbox, players (ban/unban, rename, reset rating, delete),
   server status and recent errors. Players report others from the game's player list (⚑) and from a friend's chat.
 - Analysis numbers are all **equity** (decimals of the stake; losing a game = 1.0): a move's win-chance

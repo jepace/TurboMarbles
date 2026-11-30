@@ -1,0 +1,3 @@
+#!/bin/sh
+# turbomarbles-admin grant|revoke <name> | list — admin rights on the live server (any directory, no setup).
+exec /usr/local/bin/node /var/www/marbles/tools/admin.mjs "$@"

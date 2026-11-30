@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 // tools/admin.mjs — grant or revoke admin rights (run on the server).
-//   node tools/admin.mjs grant <name>      DATA_DIR as for the server (default data/)
+//   turbomarbles-admin grant <name>        (installed by deploy.sh; or node tools/admin.mjs …)
+// Finds the server's database by itself: DATA_DIR from the environment or turbomarbles.conf,
+// else /var/db/turbomarbles when it exists (the rc.d default), else data/.
 //   node tools/admin.mjs revoke <name>
 //   node tools/admin.mjs list
 // Admin rights can only be given here, never from the website.
-import { openStore, setAdmin, adminSearch } from '../src/Store.js';
+import '../src/loadConfig.js';
+import { existsSync } from 'fs';
+if (!process.env.DATA_DIR && existsSync('/var/db/turbomarbles')) process.env.DATA_DIR = '/var/db/turbomarbles';
+const { openStore, setAdmin, adminSearch } = await import('../src/Store.js');
 const [cmd, name] = process.argv.slice(2);
 if (!openStore()) { console.error('Could not open the store (DATA_DIR?).'); process.exit(1); }
 if (cmd === 'grant' || cmd === 'revoke') {
