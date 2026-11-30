@@ -4,6 +4,7 @@ import { YouTubeChat } from './YouTubeChat.js';
 import { leagueOverview } from './LeagueTracker.js';
 import { usage as aiUsage, aiReady } from './AICommentator.js';
 import express from 'express';
+import { streamControl, streamStop, streamStart, streamInfo, controlTokenOk } from './StreamSchedule.js';
 import { recordKeyOk, saveRecording, listRecordings, recordingPath } from './MusicArchive.js';
 import helmet from 'helmet';
 import { createServer } from 'http';
@@ -89,9 +90,11 @@ app.use(helmet({
     'frame-src': ["'self'", 'https://accounts.google.com/gsi/'],
     'connect-src': ["'self'", 'https://accounts.google.com/gsi/'],
     'style-src': ["'self'", 'https:', "'unsafe-inline'", 'https://accounts.google.com/gsi/style'],
+    'upgrade-insecure-requests': null,
   } },
   crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
 }));
+// (upgrade-insecure-requests is off above: the headless streamer loads the page over loopback http.)
 // The passkey helper for the page (the browser half of @simplewebauthn).
 app.use('/vendor/webauthn', express.static(join(__dirname, '..', 'node_modules', '@simplewebauthn', 'browser', 'esm')));
 
@@ -114,13 +117,21 @@ let streamBreakUntil = 0, streamStopped = false;
 app.post('/stream-break', (req, res) => {
   if (!recordKeyOk(req.query.key)) return res.status(403).end();
   // stop=1 (after=stop): the stream ends for good, until the streamer is started again.
-  if (req.query.stop) { streamStopped = true; return res.json({ ok: true, stop: true }); }
+  if (req.query.stop) { streamStopped = true; streamStop('match over'); return res.json({ ok: true, stop: true }); }
   streamBreakUntil = Date.now() + Math.max(10, Math.min(600, Number(req.query.sec) || 60)) * 1000;
   res.json({ ok: true, until: streamBreakUntil });
 });
 app.get('/stream-state.json', (req, res) => res.json({ break: Date.now() < streamBreakUntil, until: streamBreakUntil, stop: streamStopped }));
 // The streamer starting again (its service was started): the stop is over.
 app.post('/stream-go', (req, res) => { if (!recordKeyOk(req.query.key)) return res.status(403).end(); streamStopped = false; streamBreakUntil = 0; res.json({ ok: true }); });
+// The headless streamer (same machine) asks whether to be live, with what key, showing what page.
+// Loopback alone isn't enough behind nginx, so it also shows a token the server writes to a file only
+// this machine's service account can read (DATA_DIR/stream-control.token).
+app.get('/stream-control.json', (req, res) => {
+  const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+  if (!loopback || !controlTokenOk(req.get('x-stream-token'))) return res.status(403).end();
+  res.json(streamControl(PORT));
+});
 // The music as a podcast: /podcast.xml (RSS with iTunes tags) over the kept recordings.
 app.get('/music/:song/:file', (req, res) => {
   const p = recordingPath(req.params.song, req.params.file);
@@ -181,7 +192,8 @@ const wss = new WebSocketServer({
   verifyClient: ({ req }) => {
     if (!ORIGIN) return true; // dev: allow all
     const origin = req.headers.origin;
-    return origin === ORIGIN;
+    // The headless streamer in the jail loads the page over loopback.
+    return origin === ORIGIN || origin === `http://127.0.0.1:${PORT}` || origin === `http://localhost:${PORT}`;
   },
 });
 
@@ -326,7 +338,7 @@ function dispatch(ws, msg) {
 
   if (ACCOUNT_ACTIONS.has(msg.action)) {
     return handleAccountAction(ws, msg, { send, cleanName, roomCodeOf, seatAccount: seatAccountOf,
-      streamStatus: () => ({ ai: { ready: aiReady(), ...aiUsage.view() }, youtube: ytChat.status }),
+      streamStatus: () => ({ ai: { ready: aiReady(), ...aiUsage.view() }, youtube: ytChat.status, live: streamInfo() }),
       serverStatus: () => ({ ...serverSnapshot(), uptimeMin: Math.round(process.uptime() / 60), memoryMB: Math.round(process.memoryUsage().rss / 1e6), errors: recentErrors.slice(-30) }),
       onOpenGame: (w, g) => send(w, { event: 'storedGame',
         game: { id: g.id, endedAt: g.endedAt, cube: g.cube, seats: g.seats, winnerSeat: g.winnerSeat },

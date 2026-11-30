@@ -1,36 +1,32 @@
 #!/bin/sh
-# turbomarbles-stream.sh — stream the robot league to YouTube from a headless
-# FreeBSD machine: a virtual screen (Xvfb), a null audio sink (PulseAudio),
-# Chromium showing the stream page, and ffmpeg sending it to YouTube.
+# turbomarbles-stream.sh — the headless YouTube streamer, run in the game's jail by the
+# turbomarbles_stream service (deploy.sh installs and enables it). No settings here:
+# everything (stream key, daily start times, match length) is on the site's Admin → Stream.
 #
-# Normally started by the turbomarbles_stream rc.d service (which restarts this
-# script if it exits); run it by hand to test. Needs:
-#   pkg install ffmpeg xorg-vfbserver chromium pulseaudio
+# It asks the server (loopback) every 10 s whether to be live. When live: a virtual screen
+# (Xvfb), a null audio sink (PulseAudio), Chromium showing the official stream page, and
+# ffmpeg sending it to YouTube. When the match is over the server says so; everything stops
+# (YouTube ends the video) and it waits for the next start time.
 #
-# Settings: /usr/local/etc/turbomarbles-stream.conf (STREAM_CONFIG=path), a shell
-# file of KEY=value lines (see turbomarbles-stream.conf.sample); the environment wins.
-#   STREAM_KEY    the YouTube stream key (or STREAM_KEY_FILE: a file holding it)
-#   STREAM_PAGE   the page to show (default: the 6-team league, lite drawing)
-#   STREAM_KEY_FILE  file holding the YouTube stream key (default /usr/local/etc/turbomarbles-stream.key)
-#   STREAM_RTMP   ingest URL (default rtmp://a.rtmp.youtube.com/live2)
-#   STREAM_SIZE   output size (default 1280x720); the page is laid out at 1920x1080 and scaled
-#   STREAM_FPS    frames per second (default 30)
-#   STREAM_VBITRATE  video bitrate (default 2500k for 720p; ~4500k for 1080p)
-#   STREAM_PRESET    x264 preset (default veryfast; ultrafast if the CPU can't keep up)
-#   CHROME        Chromium binary (default: chrome, else chromium)
+# Optional overrides (environment or /usr/local/etc/turbomarbles-stream.conf, KEY=value):
+#   STREAM_SIZE 1280x720 · STREAM_FPS 30 · STREAM_VBITRATE 2500k · STREAM_PRESET veryfast
+#   STREAM_RTMP rtmp://a.rtmp.youtube.com/live2 · TM_PORT 8080 · TM_DATA /var/db/turbomarbles
 
 set -u
 CONF="${STREAM_CONFIG:-/usr/local/etc/turbomarbles-stream.conf}"
 if [ -r "$CONF" ]; then
-  # Read KEY=value lines without letting the file override what the environment set.
   while IFS='=' read -r k v; do
     case "$k" in ''|\#*) continue ;; esac
     v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
     eval "[ -n \"\${$k+x}\" ]" || export "$k=$v"
   done < "$CONF"
 fi
-PAGE="${STREAM_PAGE:-https://marbles.pacehouse.com/?watch=robots&players=6&lite=1}"
-KEY_FILE="${STREAM_KEY_FILE:-/usr/local/etc/turbomarbles-stream.key}"
+# The server's port: its config file if it sets one, else 8080.
+if [ -z "${TM_PORT:-}" ] && [ -r /usr/local/etc/turbomarbles.conf ]; then
+  TM_PORT="$(sed -n 's/^PORT=//p' /usr/local/etc/turbomarbles.conf | tr -d '"'"'"' ' | tail -1)"
+fi
+PORT="${TM_PORT:-8080}"
+DATA="${TM_DATA:-/var/db/turbomarbles}"
 RTMP="${STREAM_RTMP:-rtmp://a.rtmp.youtube.com/live2}"
 SIZE="${STREAM_SIZE:-1280x720}"
 FPS="${STREAM_FPS:-30}"
@@ -38,78 +34,66 @@ VBITRATE="${STREAM_VBITRATE:-2500k}"
 PRESET="${STREAM_PRESET:-veryfast}"
 CHROME="${CHROME:-$(command -v chrome || command -v chromium)}"
 DISP=":${STREAM_DISPLAY:-99}"
-
-# Stopped after a show (after=stop): stay idle until the service is started again
-# (its start clears the marker; the supervisor's automatic restarts don't).
-if [ -e "${STREAM_STOPFILE:-/var/run/turbomarbles_stream/stopped}" ]; then
-  echo "stream: stopped after the show; idle (service turbomarbles_stream restart to stream again)" >&2
-  while [ -e "${STREAM_STOPFILE:-/var/run/turbomarbles_stream/stopped}" ]; do sleep 30; done
-fi
-KEY="${STREAM_KEY:-}"
-if [ -z "$KEY" ] && [ -r "$KEY_FILE" ]; then KEY="$(tr -d ' \n\r' < "$KEY_FILE")"; fi
-[ -n "$KEY" ] || { echo "stream: no stream key (STREAM_KEY in $CONF, or $KEY_FILE)" >&2; exit 1; }
 W="${SIZE%x*}"; H="${SIZE#*x}"
-# Lay the page out at 1920x1080 and draw it at the output size.
 SCALE="$(echo "scale=4; $W / 1920" | bc)"
 
-WORK="$(mktemp -d /tmp/tm-stream.XXXXXX)"
-export XDG_RUNTIME_DIR="$WORK/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
-export DISPLAY="$DISP" HOME="$WORK"
-PIDS=""
-cleanup() {
+control() {
+  tok="$(cat "$DATA/stream-control.token" 2>/dev/null)"
+  fetch -qo - --header "X-Stream-Token: $tok" "http://127.0.0.1:$PORT/stream-control.json" 2>/dev/null \
+    || curl -fsS -H "X-Stream-Token: $tok" "http://127.0.0.1:$PORT/stream-control.json" 2>/dev/null
+}
+field() { sed -n "s/.*\"$1\":\"\\([^\"]*\\)\".*/\\1/p"; }
+is_live() { control | grep -q '"live":true'; }
+
+WORK=""; PIDS=""
+stop_all() {
   for p in $PIDS; do kill "$p" 2>/dev/null; done
   pulseaudio --kill 2>/dev/null
-  sleep 1; rm -rf "$WORK"
+  sleep 1; [ -n "$WORK" ] && rm -rf "$WORK"
+  WORK=""; PIDS=""
 }
-trap cleanup EXIT INT TERM
+trap 'stop_all; exit 0' INT TERM
 
-echo "stream: $PAGE at ${SIZE}@${FPS} → $RTMP"
+echo "stream: waiting for a start time (Admin → Stream)"
+while :; do
+  C="$(control)"
+  if ! echo "$C" | grep -q '"live":true'; then sleep 10; continue; fi
+  KEY="$(echo "$C" | field key)"; PAGE="$(echo "$C" | field page)"
+  [ -n "$KEY" ] || { echo "stream: live but no stream key" >&2; sleep 30; continue; }
+  echo "stream: live → $PAGE at ${SIZE}@${FPS}"
 
-Xvfb "$DISP" -screen 0 "${W}x${H}x24" -nolisten tcp &
-PIDS="$PIDS $!"; XVFB=$!
-sleep 2
-
-pulseaudio --daemonize=yes --exit-idle-time=-1 --disallow-exit
-sleep 1
-pactl load-module module-null-sink sink_name=tm >/dev/null
-pactl set-default-sink tm
-
-"$CHROME" --user-data-dir="$WORK/chrome" --kiosk --no-first-run --noerrdialogs --disable-infobars \
-  --hide-scrollbars --disable-translate --disable-features=Translate,MediaRouter \
-  --autoplay-policy=no-user-gesture-required --force-device-scale-factor="$SCALE" \
-  --window-position=0,0 --window-size="$W,$H" "$PAGE" >"$WORK/chrome.log" 2>&1 &
-PIDS="$PIDS $!"; CHR=$!
-sleep 8
-
-# ffmpeg, restarted if it drops (network blips); the whole script exits (and the
-# service restarts it) if the screen or the browser dies.
-# Breaks between shows (the page asks the server; see /stream-state.json): stop
-# sending until the break is over, so YouTube ends that video and starts a new one.
-STATE_URL="${STREAM_STATE_URL:-$(echo "$PAGE" | sed -E 's#^(https?://[^/]+).*#\1#')/stream-state.json}"
-STOPFILE="${STREAM_STOPFILE:-/var/run/turbomarbles_stream/stopped}"
-get_state() { fetch -qo - "$STATE_URL" 2>/dev/null || curl -fsS "$STATE_URL" 2>/dev/null; }
-on_stop() { get_state | grep -q '"stop":true'; }
-on_break() { fetch -qo - "$STATE_URL" 2>/dev/null | grep -q '"break":true' || curl -fsS "$STATE_URL" 2>/dev/null | grep -q '"break":true'; }
-while kill -0 "$XVFB" 2>/dev/null && kill -0 "$CHR" 2>/dev/null; do
-  if on_stop; then echo "stream: the show is over; stopping (start the service to stream again)" >&2; touch "$STOPFILE"; exit 0; fi
-  if on_break; then sleep 5; continue; fi
+  WORK="$(mktemp -d /tmp/tm-stream.XXXXXX)"
+  export XDG_RUNTIME_DIR="$WORK/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+  export DISPLAY="$DISP" HOME="$WORK"
+  Xvfb "$DISP" -screen 0 "${W}x${H}x24" -nolisten tcp >"$WORK/xvfb.log" 2>&1 &
+  XVFB=$!; PIDS="$PIDS $XVFB"
+  sleep 2
+  pulseaudio --daemonize=yes --exit-idle-time=-1 --disallow-exit
+  sleep 1
+  pactl load-module module-null-sink sink_name=tm >/dev/null
+  pactl set-default-sink tm
+  # ffmpeg first, so the countdown card on the page is the start of the video.
   ffmpeg -hide_banner -loglevel warning \
     -thread_queue_size 512 -f x11grab -draw_mouse 0 -framerate "$FPS" -video_size "${W}x${H}" -i "$DISP" \
     -thread_queue_size 512 -f pulse -i tm.monitor \
     -c:v libx264 -preset "$PRESET" -tune zerolatency -b:v "$VBITRATE" -maxrate "$VBITRATE" -bufsize "$(( ${VBITRATE%k} * 2 ))k" \
-    -pix_fmt yuv420p -g "$(( FPS * 2 ))" \
-    -c:a aac -b:a 160k -ar 44100 \
-    -f flv "$RTMP/$KEY" &
-  FF=$!
-  # Watch for a break while ffmpeg runs.
-  while kill -0 "$FF" 2>/dev/null; do
+    -pix_fmt yuv420p -g "$(( FPS * 2 ))" -c:a aac -b:a 160k -ar 44100 \
+    -f flv "$RTMP/$KEY" >"$WORK/ffmpeg.log" 2>&1 &
+  FF=$!; PIDS="$PIDS $FF"
+  sleep 3
+  "$CHROME" --user-data-dir="$WORK/chrome" --kiosk --no-first-run --noerrdialogs --disable-infobars \
+    --hide-scrollbars --disable-translate --disable-features=Translate,MediaRouter --no-sandbox \
+    --autoplay-policy=no-user-gesture-required --force-device-scale-factor="$SCALE" \
+    --window-position=0,0 --window-size="$W,$H" "$PAGE" >"$WORK/chrome.log" 2>&1 &
+  CHR=$!; PIDS="$PIDS $CHR"
+
+  # Live until the server says the match is over (or something dies: then start again).
+  while is_live; do
     sleep 10
-    if on_stop; then echo "stream: the show is over" >&2; kill "$FF"; break; fi
-    if on_break; then echo "stream: break between shows" >&2; kill "$FF"; break; fi
+    if ! kill -0 "$FF" 2>/dev/null; then echo "stream: ffmpeg stopped: $(tail -3 "$WORK/ffmpeg.log")" >&2; break; fi
+    if ! kill -0 "$CHR" 2>/dev/null || ! kill -0 "$XVFB" 2>/dev/null; then echo "stream: browser or screen died" >&2; break; fi
   done
-  wait "$FF"
-  echo "stream: ffmpeg exited ($?), restarting in 5 s" >&2
+  echo "stream: off air"
+  stop_all
   sleep 5
 done
-echo "stream: screen or browser died; exiting" >&2
-exit 1

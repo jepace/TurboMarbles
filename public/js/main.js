@@ -3968,7 +3968,7 @@ if (KIOSK) {
   applySquareNumbers();
   document.body.classList.toggle('kiosk-nolog', q.get('log') === '0');
   document.body.classList.toggle('kiosk-nolist', q.get('players_list') === '0');
-  $('kb-url').textContent = location.host;
+  $('kb-url').textContent = q.get('site') || location.host;
   // A timed match opens with a countdown card, so the stream is up before the first roll (countdown=<seconds>, 0 = none).
   const cd = q.get('match') ? Math.max(0, Math.min(120, Number(q.get('countdown') ?? 10) || 0)) : 0;
   if (cd) kioskCountdown(cd, Number(q.get('match')), startKiosk); else startKiosk();
@@ -4185,7 +4185,7 @@ function placeBoardCube() {
   bc.title = c.owner != null ? `Cube at ${c.value}: ${playerName(c.owner)} owns it` : `Cube at ${c.value}, centred`;
   bc.style.display = 'flex';
 }
-$('kb-url').textContent = location.host;
+$('kb-url').textContent = new URLSearchParams(location.search).get('site') || location.host;
 $('board-area').append($('dice-area'));   // the dice sit on the board (every game)
 new ResizeObserver(placeCommentary).observe($('board-area'));
 new ResizeObserver(placeCommentary).observe($('board-canvas'));
@@ -4232,6 +4232,20 @@ on('adminSettings', ({ settings: st, recordKey, providers, knownPrices, status, 
   };
   const box = el('div', { class: 'admin-stream' },
     persisted ? '' : el('p', { class: 'sev-blunder' }, 'The database is off on this server: settings last only until a restart.'),
+    el('h3', {}, 'Streaming to YouTube'),
+    el('p', { class: 'muted' }, 'The server streams by itself (no OBS): at each start time it goes live with one match, and stops after "Full time". Only these games count in the league.'),
+    field('as-ytStreamKey', 'YouTube stream key', st.ytStreamKey, { type: 'password', placeholder: st.ytStreamKey ? 'saved (type to replace, clear to remove)' : 'YouTube Studio → Go live → Stream → Stream key', help: 'Kept on the server only.' }),
+    el('div', { class: 'as-row' },
+      field('as-streamTimes', 'Start times (daily)', st.streamTimes, { placeholder: '20:00 or 12:00, 20:00', help: 'Server time, 24-hour. Blank = only by hand.' }),
+      field('as-streamMinutes', 'Match length (min)', st.streamMinutes),
+      field('as-streamPlayers', 'Teams', st.streamPlayers)),
+    (() => {
+      const lv = status?.live, b = el('button', { class: lv?.live ? 'secondary' : 'btn-go' }, lv?.live ? '■ Stop now' : '● Go live now');
+      b.addEventListener('click', () => send({ action: 'adminStreamNow', on: !lv?.live }));
+      return el('div', { class: 'as-status' }, lv?.live ? `● Live since ${fmtTime(lv.since)}  ` : `Off air${lv?.times?.length ? ' · starts daily at ' + lv.times.join(', ') : ''}${lv?.hasKey ? '' : ' · no stream key yet'}  `, b);
+    })(),
+    recordKey ? el('p', { class: 'muted' }, 'Using OBS instead? Its Browser Source needs this link (keep it private): ',
+      el('code', { style: 'user-select:all;word-break:break-all' }, `${location.origin}/?watch=robots&players=6&match=60&record=${recordKey}`)) : '',
     el('h3', {}, 'Stream link'),
     field('as-streamUrl', 'Live stream address', st.streamUrl, { wide: true, placeholder: 'https://www.youtube.com/@yourchannel/live', help: 'Shown as "Live on YouTube" in the side menu and on the Play page. Your channel\'s /live address always points at the current stream.' }),
     el('h3', {}, 'AI commentator'),
@@ -4261,7 +4275,7 @@ on('adminSettings', ({ settings: st, recordKey, providers, knownPrices, status, 
       b.addEventListener('click', () => {
         const v = id => $('as-' + id).value;
         send({ action: 'adminSaveSettings', settings: {
-          streamUrl: v('streamUrl'), aiEnabled: $('as-aiEnabled').checked ? '1' : '0', aiProvider: v('aiProvider'), aiModel: v('aiModel'),
+          streamUrl: v('streamUrl'), ytStreamKey: v('ytStreamKey'), streamTimes: v('streamTimes'), streamMinutes: v('streamMinutes'), streamPlayers: v('streamPlayers'), aiEnabled: $('as-aiEnabled').checked ? '1' : '0', aiProvider: v('aiProvider'), aiModel: v('aiModel'),
           aiKey: v('aiKey'), aiBaseUrl: v('aiBaseUrl'), aiPriceIn: v('aiPriceIn'), aiPriceOut: v('aiPriceOut'),
           aiEverySec: v('aiEverySec'), aiDailyCalls: v('aiDailyCalls'), youtubeKey: v('youtubeKey'), youtubeSource: v('youtubeSource'), chatEverySec: v('chatEverySec'),
         } });
@@ -4456,7 +4470,7 @@ function kioskCountdown(sec, minutes, done) {
     el('img', { src: 'img/logo.svg', alt: 'TurboMarbles' }),
     el('div', { class: 'kc-title' }, minutes ? `${minutes}-minute match` : 'Match'),
     el('div', { class: 'kc-sub' }, 'starts in'), n,
-    el('div', { class: 'kc-url' }, location.host));
+    el('div', { class: 'kc-url' }, new URLSearchParams(location.search).get('site') || location.host));
   document.body.append(box);
   // In OBS: say whether the page may start/stop the stream (needs Page permissions → Advanced access to OBS, level 5).
   try { window.obsstudio?.getControlLevel?.(lv => box.append(el('div', { class: 'kc-obs' }, lv >= 5 ? 'OBS control: on' : `OBS control: off (level ${lv}) · set Page permissions → Advanced access to OBS`))); } catch {}

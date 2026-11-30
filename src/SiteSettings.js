@@ -20,9 +20,13 @@ const DEFAULTS = {
   aiKey: '',
   youtubeKey: '',
   youtubeSource: '',       // channel (@handle or URL) or a stream URL; default: the stream link
+  ytStreamKey: '',         // YouTube stream key for the headless streamer
+  streamTimes: '',         // daily start times, server local time: "20:00" or "12:00, 20:00"
+  streamMinutes: '60',     // match length
+  streamPlayers: '6',
   chatEverySec: '60',      // how often to read the chat (YouTube's daily quota: ~60 s around the clock)
 };
-const SECRET = new Set(['aiKey', 'youtubeKey']);
+const SECRET = new Set(['aiKey', 'youtubeKey', 'ytStreamKey']);
 let cache = null;
 const load = () => (cache ??= { ...DEFAULTS, ...(storeEnabled() ? getSettings() : {}) });
 
@@ -56,6 +60,10 @@ export function saveSettings(input) {
     aiKey: v => (v.startsWith('…') ? undefined : v === '' || /^[\w.\-:]{8,300}$/.test(v) ? v : null),
     youtubeKey: v => (v.startsWith('…') ? undefined : v === '' || /^[\w-]{20,200}$/.test(v) ? v : null),
     youtubeSource: v => (v === '' || /^[@\w:/.?=&%-]{3,300}$/.test(v) ? v : null),
+    ytStreamKey: v => (v.startsWith('…') ? undefined : v === '' || /^[\w-]{8,100}$/.test(v) ? v : null),
+    streamTimes: v => (v === '' || /^(\d{1,2}:\d{2})([\s,]+\d{1,2}:\d{2})*$/.test(v) ? v : null),
+    streamMinutes: v => (/^\d{1,3}$/.test(v) ? String(Math.min(600, Math.max(5, +v))) : null),
+    streamPlayers: v => (/^[2-6]$/.test(v) ? v : null),
     chatEverySec: v => (/^\d{1,4}$/.test(v) ? String(Math.min(3600, Math.max(20, +v))) : null),
   };
   const bad = [];

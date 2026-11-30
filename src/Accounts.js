@@ -22,6 +22,7 @@
 //
 // A signed-in connection carries ws._player = { id, name }.
 import * as store from './Store.js';
+import { streamStart, streamStop } from './StreamSchedule.js';
 import * as signIn from './SignIn.js';
 import { adminView, saveSettings } from './SiteSettings.js';
 import { sendMail, publicUrl } from './Mailer.js';
@@ -38,7 +39,7 @@ function limited(kind, ip) {
 function hit(kind, ip) { const k = `${kind}:${ip}`; (hits.get(k) ?? hits.set(k, []).get(k)).push(Date.now()); }
 setInterval(() => { const t = Date.now(); for (const [k, v] of hits) if (!v.some(x => t - x < WINDOW_MS)) hits.delete(k); }, 10 * 60 * 1000).unref();
 
-export const ACCOUNT_ACTIONS = new Set(['report', 'adminUnlock', 'adminStatus', 'adminSettings', 'adminSaveSettings', 'adminSearch', 'adminBan', 'adminUnban', 'adminRename',
+export const ACCOUNT_ACTIONS = new Set(['report', 'adminStreamNow', 'adminUnlock', 'adminStatus', 'adminSettings', 'adminSaveSettings', 'adminSearch', 'adminBan', 'adminUnban', 'adminRename',
   'adminResetRating', 'adminDelete', 'adminReports', 'adminResolve', 'login', 'logout', 'setPassword', 'setEmail', 'clearEmail', 'verifyEmail', 'forgotPassword', 'resetPassword', 'leaderboard', 'friends', 'friendRequest', 'friendRespond', 'friendRemove',
   'block', 'unblock', 'dm', 'conversation', 'invite', 'setPrefs', 'identify', 'register', 'rename', 'linkCode', 'redeemLink', 'signOutOthers',
   'deleteAccount', 'profile', 'history', 'openGame', 'googleLogin', 'googleUnlink', 'passkeyRegisterStart', 'passkeyRegisterFinish',
@@ -76,6 +77,10 @@ function adminAction(ws, me, msg, { send, err, cleanName, serverStatus, streamSt
       return send(ws, { event: 'adminStatus', counts: store.adminCounts(), recent: store.adminRecentGames(), online: online.size, server: serverStatus?.() ?? null });
     case 'adminSettings':
       return send(ws, { event: 'adminSettings', ...adminView(), status: streamStatus?.() ?? null });
+    case 'adminStreamNow': {
+      if (msg.on) streamStart(); else streamStop('stopped on the Admin page');
+      return send(ws, { event: 'adminSettings', ...adminView(), status: streamStatus?.() ?? null });
+    }
     case 'adminSaveSettings': {
       const r = saveSettings(msg.settings ?? {});
       console.log(`[admin] ${me.name}: saved settings`);
@@ -392,7 +397,7 @@ export function handleAccountAction(ws, msg, { send, cleanName, onOpenGame, room
     }
     case 'adminStatus': case 'adminSearch': case 'adminBan': case 'adminUnban': case 'adminRename':
     case 'adminResetRating': case 'adminDelete': case 'adminReports': case 'adminResolve':
-    case 'adminSettings': case 'adminSaveSettings': {
+    case 'adminSettings': case 'adminSaveSettings': case 'adminStreamNow': {
       if (!needMe() || !store.isAdmin(me.id)) return err('FORBIDDEN', 'Not allowed.');
       return adminAction(ws, me, msg, { send, err, cleanName, serverStatus, streamStatus });
     }

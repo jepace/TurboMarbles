@@ -42,6 +42,9 @@ fi
 
 # ffmpeg turns the stream's music recordings into MP3s for the podcast.
 bastille cmd marbles sh -c 'command -v ffmpeg >/dev/null || pkg install -y ffmpeg' || echo "(ffmpeg not installed: recordings stay as recorded)"
+# The headless YouTube streamer (idle until a start time on Admin → Stream): a virtual screen,
+# a browser and an audio sink.
+bastille cmd marbles sh -c 'command -v Xvfb >/dev/null && command -v chrome >/dev/null && command -v pulseaudio >/dev/null || pkg install -y xorg-vfbserver chromium pulseaudio' || echo "(streamer packages not installed)"
 
 # Install / update production dependencies inside the jail.
 bastille cmd marbles sh -c "cd /var/www/marbles && npm install --omit=dev --prefer-offline"
@@ -76,6 +79,9 @@ fi
 sudo mkdir -p "${JAIL_ROOT}/usr/local/etc/rc.d" "${JAIL_ROOT}/etc/newsyslog.conf.d"
 sudo install -m 755 "${SRC}/rc.d/turbomarbles" "${JAIL_ROOT}/usr/local/etc/rc.d/turbomarbles"
 sudo install -m 755 "${SRC}/rc.d/turbomarbles-admin" "${JAIL_ROOT}/usr/local/bin/turbomarbles-admin"
+sudo mkdir -p "${JAIL_ROOT}/usr/local/libexec"
+sudo install -m 755 "${SRC}/rc.d/turbomarbles_stream" "${JAIL_ROOT}/usr/local/etc/rc.d/turbomarbles_stream"
+sudo install -m 755 "${SRC}/rc.d/turbomarbles-stream.sh" "${JAIL_ROOT}/usr/local/libexec/turbomarbles-stream.sh"
 sudo install -m 644 "${SRC}/rc.d/turbomarbles.newsyslog.conf" \
     "${JAIL_ROOT}/etc/newsyslog.conf.d/turbomarbles.conf"
 
@@ -101,4 +107,8 @@ else
     echo "  service turbomarbles start"
 fi
 
+
+# The streamer: always on (it idles until a start time set on Admin → Stream).
+bastille cmd marbles sysrc turbomarbles_stream_enable=YES >/dev/null
+bastille cmd marbles service turbomarbles_stream restart || bastille cmd marbles service turbomarbles_stream start || echo "(streamer not started: see /var/log/turbomarbles-stream.log in the jail)"
 echo "Deploy complete."

@@ -1,8 +1,18 @@
 # Stream page: URL options
 
+## Streaming from the server (no OBS)
+
+`deploy.sh` installs and starts the headless streamer in the jail (Xvfb + Chromium + PulseAudio + ffmpeg;
+service `turbomarbles_stream`, log `/var/log/turbomarbles-stream.log`). It idles until a start time. Everything
+is set on the site's **Admin → Stream**: the YouTube stream key, daily start times (server time), match length,
+teams, and a "Go live now" / "Stop now" button. Each start is one match: countdown, the match, "Full time",
+then the stream stops (one YouTube video per match). Only these games (and an OBS page carrying the
+`record=` key shown there) count in the league.
+
+## The page
+
 The stream page is the game's kiosk view: robots play non-stop, with no sign-in, menus or buttons. Point an OBS
-Browser Source (1920×1080) or the headless streamer (`STREAM_PAGE` in `/usr/local/etc/turbomarbles-stream.conf`)
-at it. Options go on the end of the address, joined with `&`:
+Browser Source (1920×1080) at it (the headless streamer builds its own address). Options go on the end of the address, joined with `&`:
 
 ```
 https://marbles.pacehouse.com/?watch=robots&players=6&match=60&lite=1
