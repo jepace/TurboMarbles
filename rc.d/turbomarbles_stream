@@ -27,7 +27,7 @@ command_args="-f -r -R 10 -u ${turbomarbles_stream_user} -P ${pidfile} -o ${turb
 start_precmd="turbomarbles_stream_prestart"
 turbomarbles_stream_prestart()
 {
-    install -d -m 755 "${turbomarbles_stream_piddir}"
+    install -d -o "${turbomarbles_stream_user}" -m 755 "${turbomarbles_stream_piddir}"
     touch "${turbomarbles_stream_log}"
     chown "${turbomarbles_stream_user}" "${turbomarbles_stream_log}"
 }
