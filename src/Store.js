@@ -537,6 +537,13 @@ export function adminCounts() {
     unanalysed: one('SELECT COUNT(*) n FROM games WHERE report_gz IS NULL'), openReports: one('SELECT COUNT(*) n FROM reports WHERE resolved_at IS NULL'),
     banned: one('SELECT COUNT(*) n FROM players WHERE banned_at IS NOT NULL') };
 }
+// Admin: the latest games people played (robot league games left out): when, who, who won.
+export function adminRecentGames(limit = 40) {
+  if (!db) return [];
+  const games = db.prepare('SELECT id, ended_at, n_players FROM games WHERE league = 0 ORDER BY ended_at DESC LIMIT ?').all(limit);
+  const q = db.prepare('SELECT s.name, s.is_robot, s.won, p.name AS account FROM seats s LEFT JOIN players p ON p.id = s.player_id WHERE s.game_id = ? ORDER BY s.seat');
+  return games.map(g => ({ id: g.id, at: g.ended_at, seats: q.all(g.id).map(r => ({ name: r.account ?? r.name, robot: !!r.is_robot, guest: !r.is_robot && !r.account, won: !!r.won })) }));
+}
 // ---- Reports --------------------------------------------------------------------
 export function addReport(reporter, target, context, body) {
   if (!db || !target || reporter === target) return false;

@@ -194,7 +194,7 @@ on('adminPlayers', ({ players }) => {
     ...(p.admin ? [] : playerActions(p)))));
   const inp = $('admin-q'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
 });
-on('adminStatus', ({ counts, online: on_, server }) => {
+on('adminStatus', ({ counts, recent, online: on_, server }) => {
   const kv = (k, v) => el('div', { class: 'stat' }, el('div', { class: 'v' }, String(v)), el('div', { class: 'k' }, k));
   $('badge-admin').textContent = counts.openReports || '';
   $('admin-content').replaceChildren(
@@ -204,6 +204,8 @@ on('adminStatus', ({ counts, online: on_, server }) => {
       kv('open reports', counts.openReports), kv('banned', counts.banned), kv('up · memory', `${server?.uptimeMin ?? '?'} min · ${server?.memoryMB ?? '?'} MB`)),
     el('h3', {}, 'Games now'),
     ...(server?.games?.length ? server.games.map(g => el('div', { class: 'muted' }, `${g.code} · ${g.state}${g.match ? ' · match ' + g.match : ''} · ${g.players.join(', ')}`)) : [el('p', { class: 'muted' }, 'None.')]),
+    el('h3', {}, 'Recent games (who played)'),
+    ...(recent?.length ? recent.map(g => el('div', { class: 'muted' }, `${fmtTime(g.at)} · ${g.seats.map(x => `${x.won ? '🏆 ' : ''}${x.name}${x.robot ? ' (robot)' : x.guest ? ' (guest)' : ''}`).join(', ')}`)) : [el('p', { class: 'muted' }, 'None.')]),
     el('h3', {}, 'Recent errors'),
     ...(server?.errors?.length ? server.errors.slice().reverse().map(e => el('pre', { class: 'admin-err' }, `${fmtTime(e.at)}  ${e.text}`)) : [el('p', { class: 'muted' }, 'None.')]));
 });

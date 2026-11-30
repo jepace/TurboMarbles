@@ -73,7 +73,7 @@ function adminAction(ws, me, msg, { send, err, cleanName, serverStatus, streamSt
   const done = what => { console.log(`[admin] ${me.name}: ${what}`); send(ws, { event: 'adminDone', what }); };
   switch (msg.action) {
     case 'adminStatus':
-      return send(ws, { event: 'adminStatus', counts: store.adminCounts(), online: online.size, server: serverStatus?.() ?? null });
+      return send(ws, { event: 'adminStatus', counts: store.adminCounts(), recent: store.adminRecentGames(), online: online.size, server: serverStatus?.() ?? null });
     case 'adminSettings':
       return send(ws, { event: 'adminSettings', ...adminView(), status: streamStatus?.() ?? null });
     case 'adminSaveSettings': {

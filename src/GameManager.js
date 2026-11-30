@@ -507,6 +507,8 @@ function finishGame(room) {
 // robots are flagged by the store (robot seats with no account).
 // Robot league games are kept too (90 days), for review on the League page.
 function storeFinishedGame(room, r) {
+  // Every game people played goes in the server log (guest games are not stored): who, and who won.
+  if (room.slots.some(s => !s.isRobot || s.accountId)) console.log('[game] finished', room.code ?? '', room.slots.map((s, i) => `${room.game?.winner === i ? '*' : ''}${s.name ?? `Player ${i + 1}`}${s.accountId ? '' : s.isRobot ? ' (robot)' : ' (guest)'}`).join(', '));
   if (!storeEnabled() || !(room.slots.some(s => s.accountId) || room.league)) return;
   const { game } = room;
   try {
