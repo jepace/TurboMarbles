@@ -36,6 +36,9 @@ export class LeagueTracker {
     this.send = send;
     this.session = { games: 0, teams: {}, rivals: {}, startedAt: Date.now() };   // this room's session
     this.g = null;
+    // Only the official stream (its page carries the record key) writes the league's stats;
+    // any other robot room shows the league but reads only.
+    this.db = room.official ? store : { ...store, leagueAdd() {}, leagueSet() {}, leagueLogGame() {}, leagueRecord() { return null; } };
   }
 
   colorOf(pi) { return this.room.game?.players[pi]?.color; }   // the team (not the seat)
@@ -71,7 +74,7 @@ export class LeagueTracker {
         const steps = g.dice?.[msg.dieIndex] ?? 0;
         if (m) { m.distance += steps; g.teams[color].distance += steps; }
         if (m && steps) {
-          const career = (store.leagueGet('marble', `${color}:${msg.marbleId}`).distance ?? 0) + m.distance, before = career - steps;
+          const career = (this.db.leagueGet('marble', `${color}:${msg.marbleId}`).distance ?? 0) + m.distance, before = career - steps;
           if (Math.floor(career / 1000) > Math.floor(before / 1000)) this.note(2, { marble: [color, msg.marbleId] }, ` passes ${(Math.floor(career / 1000) * 1000).toLocaleString('en')} career spaces!`);
         }
         if (m && msg.from?.zone === 'base') {
@@ -119,8 +122,8 @@ export class LeagueTracker {
         if (by) {
           // Grudges: who has bonked whom, marble on marble, over their careers.
           const vKey = `${victimColor}:${msg.marbleId}`, aKey = `${by.color}:${by.id}`;
-          store.leagueAdd('grudge', aKey, { [vKey]: 1 });
-          const times = store.leagueGet('grudge', aKey)[vKey] ?? 0;
+          this.db.leagueAdd('grudge', aKey, { [vKey]: 1 });
+          const times = this.db.leagueGet('grudge', aKey)[vKey] ?? 0;
           if ([3, 5, 10, 20].includes(times)) this.note(2, { marble: [by.color, by.id] }, ` has now bonked `, { marble: [victimColor, msg.marbleId] }, ` ${times} times in their careers. This one's personal.`);
           g.teams[by.color].bonks++; g.teams[victimColor].bonked++;
           const pair = [by.color, victimColor].sort().join('|');
@@ -128,7 +131,7 @@ export class LeagueTracker {
           this.session.rivals[pair] = (this.session.rivals[pair] ?? 0) + 1;
           const r = this.session.rivals[pair];
           if ((r === 5 || r % 10 === 0) && !g.said.has('rival:' + pair + r)) { g.said.add('rival:' + pair + r); this.note(2, 'Rivalry watch: ', { team: by.color }, ' and ', { team: victimColor }, ` have traded ${r} bonks this session.`); }
-          const career = (store.leagueGet('marble', `${by.color}:${by.id}`).bonks ?? 0) + bm.bonks;
+          const career = (this.db.leagueGet('marble', `${by.color}:${by.id}`).bonks ?? 0) + bm.bonks;
           if (career > 0 && career % 25 === 0) this.note(2, { marble: [by.color, by.id] }, ` lands career bonk number ${career}!`);
         }
         return this.standings();
@@ -160,14 +163,14 @@ export class LeagueTracker {
     // Coach matchups and streaks worth a word.
     const notes = [];
     for (const t of Object.values(teams)) {
-      const s = store.leagueGet('team', t.color);
+      const s = this.db.leagueGet('team', t.color);
       if ((s.streak ?? 0) >= 3) notes.push([2, { team: t.color }, ` come in on a ${s.streak}-game winning streak.`]);
       if ((s.lossStreak ?? 0) >= 6) notes.push([1, { team: t.color }, ` haven't won in ${s.lossStreak} games. Can captain `, { marble: [t.color, captainOf(t.color)] }, ' turn it around?']);
     }
     // One team in the spotlight: its captain and record.
     const spot = Object.values(teams)[Math.floor(Math.random() * Object.keys(teams).length)], tm = spot && TEAMS[spot.color];
     if (tm) {
-      const rec = store.leagueGet('team', spot.color), cap = captainOf(spot.color);
+      const rec = this.db.leagueGet('team', spot.color), cap = captainOf(spot.color);
       notes.push([1, { team: spot.color }, ' are led by captain ', { marble: [spot.color, cap] }, '.',
         rec.games ? ` ${rec.wins ?? 0} win${(rec.wins ?? 0) === 1 ? "" : "s"} from ${rec.games} so far.` : '']);
     }
@@ -215,19 +218,19 @@ export class LeagueTracker {
     const mon = season();
     for (const t of Object.values(g.teams)) {
       const won = t.color === wColor, big = losers.find(l => this.colorOf(l.pi) === t.color)?.mult ?? 1;
-      const before = store.leagueGet('team', t.color);
+      const before = this.db.leagueGet('team', t.color);
       const streak = won ? (before.streak ?? 0) + 1 : 0, lossStreak = won ? 0 : (before.lossStreak ?? 0) + 1;
       const tm = Object.values(g.marbles).filter(m => m.color === t.color), sum = k => tm.reduce((x, m) => x + m[k], 0);
       const pl = game.players.find(p => p.color === t.color), net = pl ? teamPips(pl) : 0;
-      store.leagueAdd('team', t.color, { pips: net, turns: t.turns ?? 0, distance: t.distance, starSpaces: t.starSpaces, hubTrips: sum('hubTrips'), hubExits: sum('hubExits'), hubWaits: sum('hubTurns'), exits: sum('exits'), goArounds: sum('goArounds'), hubHits: sum('hubHits'), circleHits: sum('circleHits'), games: 1, wins: won ? 1 : 0, points: pts[t.color] ?? 0, bonks: t.bonks, bonked: t.bonked, rolls: t.rolls, sixes: t.sixes, doubles: t.doubles, hubTurns: t.hubTurns,
+      this.db.leagueAdd('team', t.color, { pips: net, turns: t.turns ?? 0, distance: t.distance, starSpaces: t.starSpaces, hubTrips: sum('hubTrips'), hubExits: sum('hubExits'), hubWaits: sum('hubTurns'), exits: sum('exits'), goArounds: sum('goArounds'), hubHits: sum('hubHits'), circleHits: sum('circleHits'), games: 1, wins: won ? 1 : 0, points: pts[t.color] ?? 0, bonks: t.bonks, bonked: t.bonked, rolls: t.rolls, sixes: t.sixes, doubles: t.doubles, hubTurns: t.hubTurns,
         aggrosTaken: big === 2 ? 1 : 0, baggrosTaken: big === 3 ? 1 : 0, wireToWire: won && wire ? 1 : 0, comebacks: won && t.maxDeficit >= 60 ? 1 : 0 });
-      store.leagueSet('team', t.color, { streak, lossStreak, bestStreak: Math.max(before.bestStreak ?? 0, streak) });
+      this.db.leagueSet('team', t.color, { streak, lossStreak, bestStreak: Math.max(before.bestStreak ?? 0, streak) });
       // Wins above par: a win is worth 1 − 1/n, a loss −1/n (n teams), so games of any size compare.
       const par = (won ? 1 : 0) - 1 / n;
-      store.leagueAdd('season:' + mon, t.color, { games: 1, wins: won ? 1 : 0, points: pts[t.color] ?? 0, bonks: t.bonks, par, turns: t.turns ?? 0, distance: t.distance, pips: net });
-      store.leagueAdd('team', t.color, { par });
+      this.db.leagueAdd('season:' + mon, t.color, { games: 1, wins: won ? 1 : 0, points: pts[t.color] ?? 0, bonks: t.bonks, par, turns: t.turns ?? 0, distance: t.distance, pips: net });
+      this.db.leagueAdd('team', t.color, { par });
       // How often each pair of teams has met this month (for fair line-ups).
-      for (const o of Object.keys(g.teams)) if (o > t.color) store.leagueAdd('meets:' + mon, `${t.color}|${o}`, { games: 1 });
+      for (const o of Object.keys(g.teams)) if (o > t.color) this.db.leagueAdd('meets:' + mon, `${t.color}|${o}`, { games: 1 });
       // Session table.
       const st = (this.session.teams[t.color] ??= { wins: 0, points: 0, games: 0, bonks: 0 });
       st.games++; st.wins += won ? 1 : 0; st.points += pts[t.color] ?? 0; st.bonks += t.bonks;
@@ -241,17 +244,17 @@ export class LeagueTracker {
     else if (aggroed?.length > 1) notes.push([1, { team: wColor }, ' win aggros over ', ...aggroed.flatMap((c, i) => [i ? (i === aggroed.length - 1 ? ' and ' : ', ') : '', { team: c }]), ': nothing home.']);
     for (const m of Object.values(g.marbles)) {
       const mp = (() => { const pl = game.players.find(p => p.color === m.color); return pl ? marblePips(pl, pl.marbles[m.id]) : 0; })();
-      store.leagueAdd('marble', `${m.color}:${m.id}`, { turns: g.teams[m.color]?.turns ?? 0, pips: mp, distance: m.distance, starSpaces: m.starSpaces, hubTurns: m.hubTurns, hubExits: m.hubExits, hubPassThrough: m.hubPassThrough, goArounds: m.goArounds, hubHits: m.hubHits, circleHits: m.circleHits, games: 1, bonks: m.bonks, bonked: m.bonked, exits: m.exits, hubTrips: m.hubTrips, homes: m.homeOrder ? 1 : 0, firstHomes: m.firstHome ? 1 : 0, mvps: mvp === m ? 1 : 0, wins: m.color === wColor ? 1 : 0 });
+      this.db.leagueAdd('marble', `${m.color}:${m.id}`, { turns: g.teams[m.color]?.turns ?? 0, pips: mp, distance: m.distance, starSpaces: m.starSpaces, hubTurns: m.hubTurns, hubExits: m.hubExits, hubPassThrough: m.hubPassThrough, goArounds: m.goArounds, hubHits: m.hubHits, circleHits: m.circleHits, games: 1, bonks: m.bonks, bonked: m.bonked, exits: m.exits, hubTrips: m.hubTrips, homes: m.homeOrder ? 1 : 0, firstHomes: m.firstHome ? 1 : 0, mvps: mvp === m ? 1 : 0, wins: m.color === wColor ? 1 : 0 });
     }
-    for (const [pair, c] of Object.entries(g.rivals)) store.leagueAdd('rival', pair, { bonks: c });
+    for (const [pair, c] of Object.entries(g.rivals)) this.db.leagueAdd('rival', pair, { bonks: c });
     this.session.games++;
 
     // Records (all-time).
     // Records are kept from the first game, but only announced once the league has some history.
-    store.leagueAdd('league', 'all', { games: 1 });
-    const seasoned = (store.leagueGet('league', 'all').games ?? 0) > 20;
+    this.db.leagueAdd('league', 'all', { games: 1 });
+    const seasoned = (this.db.leagueGet('league', 'all').games ?? 0) > 20;
     const rec = (k, v, holder, detail, label, opts) => {
-      const r = store.leagueRecord(k, v, holder, detail, opts);
+      const r = this.db.leagueRecord(k, v, holder, detail, opts);
       if (r && !r.first && seasoned) notes.push([3, '🏅 NEW RECORD! ', label, r.previous != null ? ` (was ${r.previous})` : '', '.']);
     };
     const topBonker = Object.values(g.marbles).sort((a, b) => b.bonks - a.bonks)[0];
@@ -263,7 +266,7 @@ export class LeagueTracker {
     if (bt?.bestTurn > 0) rec('bestTurn', bt.bestTurn, bt.color, `${teamName(bt.color)}`, `the Monster Turn: ${teamName(bt.color)} tore off ${bt.bestTurn} pips in a single turn`);
     rec('longestGame', turns, wColor, `${turns} rolls, ${Math.round(ms / 60000)} min`, `the longest game: ${turns} rolls`);
     if (margin > 0 && margin <= 40) rec('closestFinish', margin, wColor, `${teamName(wColor)} by ${margin} pips`, `the closest finish: ${margin} pips`, { lowerIsBetter: true });
-    const tw = store.leagueGet('team', wColor);
+    const tw = this.db.leagueGet('team', wColor);
     if ((tw.streak ?? 0) >= 2) rec('longestStreak', tw.streak, wColor, `${teamName(wColor)}`, `${teamName(wColor)} with ${tw.streak} straight wins`);
     const roamer = Object.values(g.marbles).sort((a, b) => b.distance - a.distance)[0];
     if (roamer?.distance) rec('mostDistanceGame', roamer.distance, `${roamer.color}:${roamer.id}`, `${marbleName(roamer.color, roamer.id)} (${teamName(roamer.color)})`,
@@ -281,7 +284,7 @@ export class LeagueTracker {
     const lead = Object.entries(this.session.teams).sort((a, b) => b[1].wins - a[1].wins || b[1].points - a[1].points)[0];
     if (lead && this.session.games >= 3) notes.push([1, { team: lead[0] }, ` lead the session with ${lead[1].wins} win${lead[1].wins === 1 ? '' : 's'} from ${this.session.games} games.`]);
 
-    store.leagueLogGame({ players: n, winner: wColor, coach: null, summary: {
+    this.db.leagueLogGame({ players: n, winner: wColor, coach: null, summary: {
       lineup: Object.keys(g.teams), gameId: msg.storedId ?? null,
       turns, ms, bonks: g.bonks, margin, leadChanges: g.leadChanges, deficit: w.maxDeficit, wire, mvp: mvp ? `${mvp.color}:${mvp.id}` : null,
       teams: Object.values(g.teams).map(t => ({ color: t.color, points: pts[t.color] ?? 0, bonks: t.bonks, sixes: t.sixes, distance: t.distance })) } });

@@ -3946,7 +3946,7 @@ function startKiosk() {
   const n = Math.min(6, Math.max(2, parseInt(q.get('players'), 10) || 6));
   myName = 'Viewer' + Math.floor(1000 + Math.random() * 9000);
   connect();
-  send({ action: 'createRoom', name: myName, totalPlayers: n, matchTo: 0, cube: n === 2, watch: true, speed: q.get('speed') ?? 'normal', show: Number(q.get('match')) || 0 });
+  send({ action: 'createRoom', name: myName, totalPlayers: n, matchTo: 0, cube: n === 2, watch: true, speed: q.get('speed') ?? 'normal', show: Number(q.get('match')) || 0, record: q.get('record') || undefined });
 }
 if (KIOSK) {
   const q = new URLSearchParams(location.search);
@@ -4208,7 +4208,7 @@ fetch('/site.json').then(r => r.json()).then(({ streamUrl }) => {
 
 
 // ---- Admin → Stream: the stream link, the AI commentator, the YouTube chat ----
-on('adminSettings', ({ settings: st, providers, knownPrices, status, saved, bad, persisted }) => {
+on('adminSettings', ({ settings: st, recordKey, providers, knownPrices, status, saved, bad, persisted }) => {
   if (adminTab !== 'stream') return;
   if (saved === true) toastAnywhere('✓ Saved');
   if (bad?.length) toastAnywhere('Not saved (check these): ' + bad.join(', '));

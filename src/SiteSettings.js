@@ -2,6 +2,7 @@
 // the live stream link, the AI commentator and the YouTube chat reader.
 // Kept in the database (Store meta table); secrets (API keys) never leave the
 // server: the admin view shows only whether a key is set and its last 4 characters.
+import { randomBytes } from 'crypto';
 import { getSettings, setSetting, storeEnabled } from './Store.js';
 
 import { PROVIDERS, KNOWN_PRICES } from './ai/providers.js';
@@ -36,7 +37,7 @@ export function onSettingsChange(fn) { listeners.add(fn); }
 export function adminView() {
   const s = load(), out = {};
   for (const k of Object.keys(DEFAULTS)) out[k] = SECRET.has(k) ? (s[k] ? '…' + s[k].slice(-4) : '') : s[k];
-  return { settings: out, providers: PROVIDERS, knownPrices: KNOWN_PRICES, persisted: storeEnabled() };
+  return { settings: out, recordKey: recordKey(), providers: PROVIDERS, knownPrices: KNOWN_PRICES, persisted: storeEnabled() };
 }
 
 // Save from the Admin page. Secrets: '' clears, a value starting with '…' (the masked view) keeps it.
@@ -67,6 +68,15 @@ export function saveSettings(input) {
   }
   for (const fn of listeners) { try { fn(); } catch (err) { console.error('[settings]', err); } }
   return { ok: !bad.length, bad };
+}
+
+// The stream key that marks the official stream page (record=… on its URL): RECORD_KEY, else one
+// made up once and kept in the database, so it works with no setup. Shown on the Admin page.
+export function recordKey() {
+  if (process.env.RECORD_KEY) return process.env.RECORD_KEY;
+  const s = load();
+  if (!s.recordKey && storeEnabled()) { s.recordKey = randomBytes(12).toString('hex'); setSetting('recordKey', s.recordKey); }
+  return s.recordKey || '';
 }
 
 // Price per million tokens [input, output] for the configured model (entered, else known).

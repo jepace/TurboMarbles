@@ -96,7 +96,7 @@ function genId() {
 // the socket's current room. (Previously a socket could create several rooms
 // but was only tracked in the last, so the others leaked forever.)
 
-export function createRoom(hostWs, hostName, totalPlayers, hostColor, { cube = false, matchTo = 0, watch = false, pace = 1.5, showMinutes = 0 } = {}) {
+export function createRoom(hostWs, hostName, totalPlayers, hostColor, { cube = false, matchTo = 0, watch = false, pace = 1.5, showMinutes = 0, official = false } = {}) {
   if (sessions.has(hostWs._id)) leaveRoom(hostWs);
   sweepStaleLobbies();
   if (rooms.size >= MAX_TOTAL_ROOMS) return { error: 'Server is full' };
@@ -176,6 +176,7 @@ export function createRoom(hostWs, hostName, totalPlayers, hostColor, { cube = f
     // The AI commentator (it only calls out while it's switched on and someone watches).
     room._ai = new AICommentator(room, { send: msg => broadcast(room, msg) });
     // The league: teams, marbles, careers and records (robot stream rooms only).
+    room.official = !!official;   // the channel's stream: its games count in the league
     room._league = new LeagueTracker(room, { send: msg => broadcast(room, msg) });
     room.league = true;
   }
@@ -509,7 +510,7 @@ function finishGame(room) {
 function storeFinishedGame(room, r) {
   // Every game people played goes in the server log (guest games are not stored): who, and who won.
   if (room.slots.some(s => !s.isRobot || s.accountId)) console.log('[game] finished', room.code ?? '', room.slots.map((s, i) => `${room.game?.winner === i ? '*' : ''}${s.name ?? `Player ${i + 1}`}${s.accountId ? '' : s.isRobot ? ' (robot)' : ' (guest)'}`).join(', '));
-  if (!storeEnabled() || !(room.slots.some(s => s.accountId) || room.league)) return;
+  if (!storeEnabled() || !(room.slots.some(s => s.accountId) || room.official)) return;
   const { game } = room;
   try {
     finishRollRecord(game);

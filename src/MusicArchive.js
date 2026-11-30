@@ -3,6 +3,7 @@
 // upload is kept as it came). The newest two per song are kept.
 // Files: <DATA_DIR>/music/<song>/<YYYY-MM-DD_HH-MM-SS>_game<N>.mp3
 import { spawn } from 'child_process';
+import { recordKey } from './SiteSettings.js';
 import { mkdirSync, writeFileSync, readdirSync, unlinkSync, existsSync } from 'fs';
 import { join } from 'path';
 
@@ -12,7 +13,7 @@ const slug = s => String(s ?? 'song').toLowerCase().replace(/[^a-z0-9]+/g, '-').
 const FFMPEG = () => process.env.FFMPEG || ['/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find(p => existsSync(p));
 
 export function recordKeyOk(key) {
-  const k = process.env.RECORD_KEY;
+  const k = recordKey();
   return !!k && typeof key === 'string' && key === k;
 }
 

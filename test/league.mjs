@@ -11,7 +11,7 @@ const assert = (c, l) => { if (c) { console.log(`  ✓ ${l}`); passed++; } else 
 
 const sent = [];
 // Teams in seats that aren't their colour's own (teams are free of seats).
-const room = { slots: ['Data', 'Worf', 'Kira', 'Odo'].map((name, i) => ({ name, armIndex: ARM_MAP[4][i], color: PLAYER_CONFIG[ARM_MAP[4][(i + 1) % 4]].color })), game: null };
+const room = { slots: ['Data', 'Worf', 'Kira', 'Odo'].map((name, i) => ({ name, armIndex: ARM_MAP[4][i], color: PLAYER_CONFIG[ARM_MAP[4][(i + 1) % 4]].color })), game: null, official: true };
 const lt = new LeagueTracker(room, { send: m => sent.push(m) });
 const realSetTimeout = setTimeout; globalThis.setTimeout = (fn) => { fn(); return 0; };   // notes at once
 
