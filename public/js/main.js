@@ -6,7 +6,7 @@ import { init as initBoard, drawBoard, resize as resizeBoard,
          setMarbleOverride, clearMarbleOverride,
          setAnimatingMarble, clearAnimatingMarble,
          getBasePosition, clearAllMarbleOverrides, spaceAt, drawMoveArrows, setViewArm, setSquareLabels, setColorShift, setBoardLook, setSeatLabels, setLite, setArmColors, THEMES, FINISHES, DEFAULT_PALETTE } from './board.js';
-import { ARM_MAP, ARM_COLORS, PLAYER_CONFIG, spaceName, pipCount, countdown, squareNumber, armOf, ALL_STARS } from './constants.js';
+import { ARM_MAP, ARM_COLORS, PLAYER_CONFIG, spaceName, pipCount, countdown, squareNumber, armOf, locName, ALL_STARS } from './constants.js';
 import { playBonk, playClick, playHomeChime, setMuted, setSfxVolume } from './sounds.js';
 import { createCommentator } from './commentary.js';
 import { TEAMS, LEAGUE_NAME, captainOf, marbleFullName } from './league.js';
@@ -102,7 +102,7 @@ function paintSeats(players) {
   setArmColors(byArm);
 }
 function applyColorSwap() {
-  const fav = settings.myColor, mine = gameState?.players?.[myPlayerIndex]?.color;
+  const fav = labOn ? null : settings.myColor, mine = gameState?.players?.[myPlayerIndex]?.color;
   colorSwap = fav && mine && fav !== mine ? { [mine]: fav, [fav]: mine } : {};
   paintSeats(gameState?.players);
 }
@@ -221,6 +221,7 @@ function navigate(id) {
   if (id === 'screen-admin') { show(id); send({ action: 'adminStatus' }); return; }
   // Leaving a waiting room through the menu leaves the room.
   if ($('screen-lobby').classList.contains('active') && id !== 'screen-lobby') { send({ action: 'quit' }); setReconnectInfo(null); }
+  if (id === 'lab') { openLab(); return; }
   if (id === 'screen-profile' || id === 'screen-settings') { openProfile(id, 'screen-home'); return; }
   if (id === 'screen-board') { show(id); renderBoardPage(); return; }
   if (id === 'screen-leaderboard') send({ action: 'leaderboard' });
@@ -932,7 +933,7 @@ $('btn-copy-log').addEventListener('click', async () => {
 });
 
 // ---- Canvas click (marble selection & move) ----
-$('board-canvas').addEventListener('click', onCanvasClick);
+$('board-canvas').addEventListener('click', e => { if (labOn) labBoardClick(e); else onCanvasClick(e); });
 
 // ---- Square names on hover ----
 // Shows e.g. "B↓3 · 3 before Blue's home entry" next to the cursor.
@@ -1058,6 +1059,7 @@ const KEY_STORE = 'tm.key';
 let me = null;                    // { id, name } when signed in
 let pendingAfterRegister = null;  // continue Create/Join after registering
 let statsUnavailable = false;
+let labOn = false;                // following a live game (see "Analyze live")
 let viewingStored = false;        // the analysis page is showing a past game
 let storedEndedAt = null;
 let profileData = null, profileTab = 'people';
@@ -1761,6 +1763,7 @@ function renderSummary() {
 const LEVEL_NAMES = ['instant', 'checked', 'deep', 'deepest'];
 const deepening = new Set();       // roll indexes being redone
 function analyzeDeeper(idx) {
+  if (labOn) return;
   const a = analysisReport?.rolls[idx]?.analysis;
   if (!a || (a.level ?? 0) >= LEVEL_NAMES.length - 1 || deepening.has(idx)) return;
   send({ action: 'analyzeDeeper', idx, game: curGame ?? undefined });
@@ -1813,6 +1816,7 @@ on('analysisUpdate', ({ idx, analysis, failed, game }) => {
 function closeAnalysis() {
   $('game-layout').classList.remove('analysis-mode');
   $('analysis-panel').style.display = 'none';
+  if (labOn) { leaveLab(); return; }
   if (viewingStored) {
     viewingStored = false; gameState = null; analysisReport = null;
     show('screen-profile');
@@ -1927,7 +1931,7 @@ function showPosition(marbles, movedFrom, mover, steps) {
 }
 
 // The position after roll i was played = the position at the next roll.
-function afterOf(i) { return analysisReport.rolls[i + 1]?.marbles ?? null; }
+function afterOf(i) { return analysisReport.rolls[i]?.after ?? analysisReport.rolls[i + 1]?.marbles ?? null; }
 
 function diceEl(dice, color) {
   return el('span', { class: 'ap-dice' }, ...dice.map(d =>
@@ -2087,6 +2091,7 @@ $('ap-detail').addEventListener('copy', e => {
   e.preventDefault();
 });
 function selectRoll(idx, opt = null) {
+  if (labOn) setTimeout(labRender, 0);
   const rep = analysisReport;
   if (!rep || idx < 0 || idx >= rep.rolls.length) return;
   apSel = idx; apOpt = opt; apCube = null;
@@ -4478,4 +4483,203 @@ function kioskCountdown(sec, minutes, done) {
     if (--sec > 0) { n.textContent = String(sec); return; }
     clearInterval(t); box.classList.add('gone'); setTimeout(() => box.remove(), 800); done();
   }, 1000);
+}
+
+// ---- Analyze live: follow a game played at a table ----
+// Set up the board (click a marble, then its place), enter each roll, get the best plays,
+// pick the one that was made. The server (src/PositionLab.js) keeps the game and the rules;
+// the decisions build up as a report in the analysis panel.
+let lab = null;            // the last labState
+let labEdit = false;       // moving marbles by hand
+let labPick = null;        // editing: { pi, id } of the marble picked up
+let labDice = [];          // dice entered so far
+let labSel = null;         // the play shown on the board
+let labAll = false;        // the whole list of plays, not just the best few
+let labWho = 0;            // set-up form: who rolls first
+const labForm = { n: 2, names: [], colors: [] };
+const LAB_KEY = 'tm_lab';
+const labId = () => { try { return localStorage.getItem(LAB_KEY); } catch { return null; } };
+const setLabId = id => { try { id ? localStorage.setItem(LAB_KEY, id) : localStorage.removeItem(LAB_KEY); } catch { /* private window */ } };
+const labSend = m => { connect(); send({ id: lab?.id, ...m }); };
+
+function openLab() {
+  labOn = true; viewingStored = true; storedEndedAt = null;
+  lab = null; labEdit = false; labPick = null; labDice = []; labSel = null;
+  myPlayerIndex = 0;
+  $('ap-title').textContent = 'Live Analysis';
+  $('game-layout').classList.add('analysis-mode', 'lab-mode');
+  $('analysis-panel').style.display = 'flex';
+  $('lab-box').style.display = '';
+  $('btn-ap-dice').style.display = 'none';
+  $('win-overlay').style.display = 'none';
+  show('screen-game'); setMusicActive(false);
+  labSetup();
+  initBoard($('board-canvas'));
+  labShow();
+  if (labId()) labSend({ action: 'labResume', id: labId() });   // carry on with the last one
+}
+function leaveLab() {
+  labOn = false; viewingStored = false; lab = null; gameState = null; analysisReport = null;
+  $('ap-title').textContent = 'Game Analysis';
+  $('game-layout').classList.remove('analysis-mode', 'lab-mode');
+  $('analysis-panel').style.display = 'none';
+  $('lab-box').style.display = 'none';
+  applyColorSwap();
+  show('screen-home');
+}
+// A dropped connection (a phone that slept) or a page switch: pick it up where it was.
+onOpen(() => { if (labOn && lab) send({ action: 'labResume', id: lab.id }); });
+document.addEventListener('visibilitychange', () => { if (labOn && !document.hidden) connect(); });
+
+on('labGone', () => { if (!labOn) return; setLabId(null); if (lab) toastAnywhere('That game is no longer on the server.'); lab = null; labSetup(); labShow(); });
+on('labError', ({ message }) => { toastAnywhere(message); labDice = []; if (lab) { labSync(); labShow(); } });
+on('labState', msg => {
+  if (!labOn) return;
+  const same = lab?.id === msg.id;
+  if (!same || msg.rolls) analysisReport = { players: msg.players, rolls: msg.rolls ?? [], cube: [], dice: null };
+  if (!same) { $('ap-filter').value = 'all'; $('ap-player').replaceChildren(el('option', { value: 'all', textContent: 'All players' }), ...msg.players.map((p, i) => el('option', { value: String(i), textContent: p.name }))); }
+  analysisReport.rolls.length = Math.min(analysisReport.rolls.length, msg.count);
+  if (msg.roll) analysisReport.rolls[msg.idx] = msg.roll;
+  if (analysisReport.rolls.length < msg.count) { labSend({ action: 'labResume' }); return; }   // missed some
+  analysisReport.winner = msg.winner;
+  // The same roll with better numbers keeps the play being looked at.
+  const keep = same && lab.plays && msg.plays && lab.count === msg.count && lab.plays.length === msg.plays.length;
+  lab = msg; setLabId(msg.id);
+  if (!keep) { labSel = null; labAll = false; labDice = []; }
+  if (msg.plays) labEdit = false;
+  labSync();
+  if (!keep) { apSel = -1; apCube = null; $('ap-detail').replaceChildren(); }
+  labReport();
+  if (!keep || apSel < 0) labShow(msg.roll); else labRender();
+  if (msg.roll) $('ap-moves').scrollTop = $('ap-moves').scrollHeight;
+});
+on('labAnalysis', ({ id, idx, analysis, luck }) => {
+  const r = lab?.id === id && analysisReport?.rolls[idx];
+  if (!labOn || !r) return;
+  if (analysis) r.analysis = analysis;
+  if (luck != null) r.luck = luck;
+  labReport();
+  if (analysis && apSel === idx) selectRoll(idx, typeof apOpt === 'number' ? null : apOpt);
+});
+
+function labReport() { renderSummary(); renderMoveList(); drawChart(); }
+// The board's players and marbles from the lab (or everyone in base while setting up).
+function labSync() {
+  const base = () => Array.from({ length: 4 }, (_, id) => ({ id, zone: 'base', space: null, slot: null }));
+  const players = lab?.players ?? ARM_MAP[labForm.n].map((arm, i) => ({ name: labForm.names[i] || labColorName(labForm.colors[i]), color: labForm.colors[i], arm }));
+  gameState = { players: players.map((p, index) => ({ ...p, index, marbles: lab?.marbles[index] ?? base() })),
+    turnIndex: lab?.turn ?? labWho, phase: 'GAME_OVER', dice: null, diceUsed: [false, false], cube: null, score: null };
+  faceMyArm();
+}
+// Show where the game stands: the play being looked at, else the position (with the last play's arrows).
+function labShow(roll = null) {
+  if (!labOn || !gameState) return;
+  const p = lab?.plays?.find(x => x.key === labSel);
+  if (p) {
+    const after = lab.marbles.map(ms => ms.slice());
+    for (const [pi, mi, m] of p.changed) after[pi][mi] = m;
+    showPosition(after, lab.marbles, lab.turn, p.steps);
+  } else if (roll) showPosition(gameState.players.map(q => q.marbles), roll.marbles, roll.pi, roll.steps);
+  else showPosition(gameState.players.map(q => q.marbles));
+  if (labPick) highlightMarbleAt(gameState.players[labPick.pi].marbles[labPick.id], labPick.pi);
+  labRender();
+}
+
+const labColorName = c => c[0].toUpperCase() + c.slice(1);
+const labEq = v => (v < 0 ? '−' : '') + eqv(Math.abs(v));
+const labNow = () => { apSel = -1; $('ap-detail').replaceChildren(); renderMoveList(); drawChart(); labShow(); };   // from an old roll back to the game
+const labDot = c => el('span', { class: 'log-dot', style: `background:${colorVar(c)}` });
+function labSetup() {
+  const seats = ARM_MAP[labForm.n].map(a => ARM_COLORS[a]);
+  if (labForm.colors.length !== labForm.n) labForm.colors = seats;
+  labWho = Math.min(labWho, labForm.n - 1);
+  analysisReport = null; apSel = -1;
+  for (const id of ['ap-summary', 'ap-chart', 'ap-moves', 'ap-detail', 'ap-status', 'ap-games']) $(id).replaceChildren();
+  labSync();
+}
+function labBtn(text, fn, cls = 'secondary', title = '') { const b = el('button', { class: cls, title }, text); b.addEventListener('click', fn); return b; }
+
+function labRender() {
+  const box = $('lab-box');
+  $('game-layout').classList.toggle('lab-empty', !lab);
+  if (!lab) {
+    const again = () => { labSetup(); labShow(); };
+    box.replaceChildren(
+      el('p', { class: 'muted' }, 'Follow a game at the table: enter each roll and see the best plays. Players in turn order.'),
+      el('div', { class: 'lab-row' }, 'Players ', ...[2, 3, 4, 5, 6].map(n => labBtn(String(n), () => { labForm.n = n; labForm.colors = []; again(); }, 'chip' + (n === labForm.n ? ' on' : '')))),
+      ...labForm.colors.map((c, i) => {
+        const name = el('input', { type: 'text', maxLength: 20, value: labForm.names[i] ?? '', placeholder: labColorName(c) });
+        name.setAttribute('aria-label', `Player ${i + 1} name`);
+        name.addEventListener('change', () => { labForm.names[i] = name.value.trim(); labSync(); });
+        const sel = el('select', {}, ...ARM_COLORS.map(k => el('option', { value: k, textContent: labColorName(k) })));
+        sel.value = c; sel.setAttribute('aria-label', `Player ${i + 1} colour`);
+        // Taking another player's colour swaps the two.
+        sel.addEventListener('change', () => { const j = labForm.colors.indexOf(sel.value); if (j >= 0) labForm.colors[j] = c; labForm.colors[i] = sel.value; again(); });
+        return el('div', { class: 'lab-row' }, labDot(c), name, sel, labBtn('Rolls first', () => { labWho = i; labRender(); }, 'chip' + (i === labWho ? ' on' : '')));
+      }),
+      el('div', { class: 'lab-row' }, labBtn('Start', () => labSend({ action: 'labStart', players: labForm.n, names: labForm.names.slice(0, labForm.n), colors: labForm.colors, turn: labWho }), 'btn-go')));
+    return;
+  }
+  const over = lab.winner != null, who = lab.players[lab.turn];
+  const kids = [
+    el('div', { class: 'lab-row' }, ...lab.players.map((p, i) => labBtn('', () => { if (i !== lab.turn) labSend({ action: 'labSet', turn: i }); }, 'chip lab-who' + (i === lab.turn && !over ? ' on' : ''), `Make it ${p.name}'s turn`))),
+    el('div', { class: 'lab-row' },
+      labBtn(labEdit ? 'Done' : 'Edit board', () => { labEdit = !labEdit; labPick = null; labSel = null; if (labEdit && lab.dice) labSend({ action: 'labUnroll' }); labNow(); }, labEdit ? 'btn-go' : 'secondary', 'Move marbles by hand'),
+      ...(labEdit ? [] : [labBtn('Undo play', () => labSend({ action: 'labUndo' }), 'secondary', 'Take the last play back')]),
+      labBtn('New game', () => { if (lab.count && !confirm('Start a new game? This one is dropped.')) return; labSend({ action: 'labEnd' }); setLabId(null); lab = null; labEdit = false; labPick = null; labSetup(); labShow(); })),
+  ];
+  kids[0].querySelectorAll('button').forEach((b, i) => b.append(lab.players[i].name));
+  if (apSel >= 0) kids[1].append(labBtn('Back to now', labNow, 'btn-go', 'Show the game as it stands'));
+  if (labEdit) kids.push(el('p', {}, labPick ? `Now click where ${lab.players[labPick.pi].name}'s marble goes (its base to take it off the board).` : 'Click a marble to pick it up.'));
+  else if (over) kids.push(el('p', {}, el('b', {}, `🏆 ${lab.players[lab.winner].name} wins!`)));
+  else if (!lab.plays) {
+    kids.push(el('div', { class: 'lab-dice' }, el('span', {}, el('b', {}, who.name), ' rolled'),
+      ...[1, 2, 3, 4, 5, 6].map(d => labBtn(String(d), () => labDie(d), 'lab-die')), el('span', { class: 'lab-first' }, labDice.length ? `${labDice[0]} –` : '')));
+  } else {
+    const only = lab.plays.length === 1, played = lab.plays.some(p => p.n > 0);
+    const shown = labAll ? lab.plays : lab.plays.slice(0, 6), best = lab.plays[0].eq;
+    kids.push(el('div', { class: 'lab-dice' }, diceEl(lab.dice, who.color), el('span', {}, el('b', {}, who.name), only ? '' : ` · ${lab.plays.length} plays${played ? '' : ' · checking the best…'}`),
+      labBtn('Wrong dice', () => labSend({ action: 'labUnroll' }), 'link-btn')));
+    kids.push(el('div', { class: 'lab-plays' }, ...shown.map((p, k) => {
+      const tags = only ? '' : [k === 0 && 'best', p.robot && 'coach'].filter(Boolean).join(' · ');
+      const row = el('div', { class: 'ap-opt lab-play' + (p.key === labSel ? ' sel' : '') + (k === 0 && !only ? ' good' : ''), title: p.n ? `${p.n} games played out` : 'Quick estimate' },
+        el('span', {}, p.moves === '--' || !p.moves ? 'No move' : p.moves, el('span', { class: 'tags' }, tags ? ' ' + tags : '')),
+        el('span', { class: 'num' + (p.n ? '' : ' est') }, only ? '' : labEq(p.eq)), el('span', { class: 'num' }, only || k === 0 ? '' : (p.eq > best ? '' : '−' + eqv(best - p.eq))));
+      row.addEventListener('click', () => { labSel = labSel === p.key ? null : p.key; labNow(); });
+      const b = labBtn('Played', e => { e.stopPropagation(); labSend({ action: 'labPlay', key: p.key }); }, 'secondary', 'This is what was played');
+      row.append(b);
+      return row;
+    })));
+    if (lab.plays.length > 6) kids.push(labBtn(labAll ? 'Best only' : `All ${lab.plays.length} plays`, () => { labAll = !labAll; labRender(); }, 'link-btn'));
+  }
+  box.replaceChildren(...kids);
+}
+function labDie(d) {
+  if (!lab || lab.plays || labEdit || lab.winner != null || labDice.length > 1) return;
+  labDice.push(d);
+  if (labDice.length === 2) labSend({ action: 'labRoll', dice: labDice });
+  else labNow();
+}
+// Keys: 1–6 enter the dice, Backspace takes them back.
+document.addEventListener('keydown', e => {
+  if (!labOn || !lab || e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (/^[1-6]$/.test(e.key)) labDie(+e.key);
+  else if (e.key === 'Backspace') { if (lab.plays) labSend({ action: 'labUnroll' }); else { labDice = []; labRender(); } }
+});
+// Editing: click a marble, then its new place. Landing on another player's marble sends that one to base.
+function labBoardClick(e) {
+  if (!lab || !labEdit) return;
+  const cv = e.currentTarget, r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) * cv.width / r.width, y = (e.clientY - r.top) * cv.height / r.height;
+  const hit = marbleAt(x, y);
+  if (!labPick || (hit && hit.pi === labPick.pi)) { labPick = hit && !(labPick && hit.id === labPick.id) ? { pi: hit.pi, id: hit.id } : null; labShow(); return; }
+  const at = spaceAt(x, y), arm = armOfP(lab.players[labPick.pi]);
+  if (!at) return;
+  if ((at.kind === 'home' || at.kind === 'base') && at.arm !== arm) { toastAnywhere(`That is another player's ${at.kind}.`); return; }
+  const to = at.kind === 'track' ? { zone: 'track', space: at.space } : at.kind === 'home' ? { zone: 'home', slot: at.slot } : { zone: at.kind === 'hub' ? 'center' : 'base' };
+  const marbles = lab.marbles.map(ms => ms.map(m => ({ ...m })));
+  if (hit) marbles[hit.pi][hit.id] = { zone: 'base' };
+  marbles[labPick.pi][labPick.id] = to;
+  labPick = null;
+  labSend({ action: 'labSet', pos: marbles.map((ms, pi) => ms.map(m => locName(m, armOfP(lab.players[pi]))).join(' ')) });
 }

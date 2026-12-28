@@ -37,6 +37,7 @@ node test/store.mjs       # players, device keys, link codes, games, stats (in-m
 node test/accounts.mjs    # account actions + finished games recorded with analysis (no server needed)
 node test/ai.mjs          # AI commentator, providers, YouTube chat reader, admin settings (fake clients)
 node test/league.mjs      # league tracker: robot games through it (careers, records, notes)
+node test/lab.mjs         # Analyze live: set up a position, enter rolls, pick plays (no server needed)
 node test/signin.mjs      # Google ID-token checks, accounts from Google, passkey store
 node test/integration.mjs # integration tests (requires server running)
 ```
@@ -156,6 +157,11 @@ old colour names, `spaceName`/`parseSpaceName`, are still accepted by the tools.
   money ±1/±2/±3 per cube unit; match: match-winning chances after the result
   at the game's starting score and cube, as EMG (`game._valueCtx`); 3+ players: plain win chance. The instant
   (evaluator) pass still judges by win chance only.
+- Analyze live (side menu; `src/PositionLab.js`, `lab*` actions, the end of `public/js/main.js`): follow a game played at a
+  table. Set up players (turn order, colours), place marbles on the board ("Edit board"), enter each roll (buttons or keys
+  1–6), see the best plays (instant estimate, dimmed, then the top ones played out in a worker), press Played on the one made.
+  Decisions build up as a report in the analysis panel (`labOn`, `viewingStored`). Server-side in memory by a random id kept
+  in the browser (12 h, lost on a server restart); works for guests; nothing goes to stats or ratings. No doubling cube.
 - Watching: anyone can watch a game from the Play page's Live games list (`listGames` / `watchGame`); watchers
   (`room.watchers`) get every broadcast and the chat but never act for a seat or post. "Watch robots play" makes a
   room with robots in every seat (`createRoom` watch) whose games run back to back (`watchNextGameMs`). A

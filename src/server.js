@@ -4,6 +4,7 @@ import { YouTubeChat } from './YouTubeChat.js';
 import { leagueOverview } from './LeagueTracker.js';
 import { usage as aiUsage, aiReady } from './AICommentator.js';
 import express from 'express';
+import { handleLab, LAB_ACTIONS } from './PositionLab.js';
 import { streamControl, streamStop, streamStart, streamInfo, controlTokenOk } from './StreamSchedule.js';
 import { recordKeyOk, saveRecording, listRecordings, recordingPath } from './MusicArchive.js';
 import helmet from 'helmet';
@@ -316,7 +317,7 @@ function quickMatch(ws, name, n, matchTo, cube) {
   startGame(host.ws, room.roomId);
 }
 
-const KNOWN_ACTIONS = new Set([
+const KNOWN_ACTIONS = new Set([...LAB_ACTIONS,
   ...ACCOUNT_ACTIONS,
   'createRoom', 'joinRoom', 'addRobot', 'removeRobot', 'startGame',
   'roll', 'move', 'forfeitDie', 'undo', 'commit', 'reconnect', 'analyzeGame',
@@ -344,6 +345,8 @@ function dispatch(ws, msg) {
         game: { id: g.id, endedAt: g.endedAt, cube: g.cube, seats: g.seats, winnerSeat: g.winnerSeat },
         report: storedGameReport(g) }) });
   }
+
+  if (LAB_ACTIONS.has(msg.action)) return handleLab(ws, msg, send);   // analyze a game played elsewhere
 
   // A watch-mode viewer only watches: no acting for the robot in their seat.
   if (WATCHER_BLOCKED.has(msg.action) && isWatcher(ws)) return;

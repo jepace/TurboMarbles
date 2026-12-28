@@ -1010,3 +1010,28 @@ body.streamview:not(.kiosk) #match-score .standings { font-size: var(--sv-font, 
 #kiosk-countdown .kc-url { font-size: 1.8rem; font-weight: 700; opacity: 0.8; margin-top: 1rem; }
 #player-list .pips.pip-lead, body.streamview #player-list .pips.pip-lead { color: #f5c542; font-weight: 700; }
 #kiosk-countdown .kc-obs { font-size: 1.1rem; opacity: 0.5; margin-top: 1.5rem; }
+
+/* ---- Analyze live (a game at a table) ---- */
+#lab-box { display: flex; flex-direction: column; gap: 0.5rem; flex: 0 0 auto; }
+#lab-box p { margin: 0; text-align: left; }
+.lab-row, .lab-dice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.lab-row input { flex: 1 1 7rem; min-width: 0; width: auto; margin: 0; }
+.lab-row select { width: auto; margin: 0; }
+.lab-row button, .lab-play button { padding: 0.3rem 0.8rem; font-size: 0.9rem; }
+.lab-die { width: 2.6rem; height: 2.6rem; padding: 0; font-size: 1.2rem; font-weight: 700; background: #f4f4f4; color: #111; border-radius: 8px; }
+.lab-first { min-width: 2.2rem; font-size: 1.2rem; font-weight: 700; }
+#lab-box .lab-play { display: grid; grid-template-columns: 1fr 4rem 4rem auto; align-items: center; gap: 0.4rem; cursor: pointer; }
+.lab-plays { max-height: 40vh; overflow-y: auto; }
+.lab-empty .ap-filters, .lab-empty #btn-ap-copy { display: none; }
+.lab-mode #dice-area { display: none !important; }
+/* On a phone: the board on top, the controls under it. */
+@media (max-width: 760px) {
+  #game-layout.lab-mode { flex-direction: column; }
+  #game-layout.lab-mode #board-area { flex: 0 0 min(100vw, 48vh); }
+  #game-layout.lab-mode #analysis-panel { width: 100%; flex: 1 1 0; max-height: none; padding: 0.5rem 0.7rem; }
+  .lab-mode #ap-moves { flex: 0 0 auto; max-height: 40vh; }
+  .lab-mode .lab-plays { max-height: none; }
+  .lab-mode #ap-detail { max-height: none; flex: 0 0 auto; }
+  #lab-box .lab-play { grid-template-columns: 1fr 3.6rem 3.6rem auto; }
+}
+.lab-play .num.est { opacity: 0.6; }

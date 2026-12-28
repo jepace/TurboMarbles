@@ -72,6 +72,7 @@
   <a class="nav-item nav-live" id="nav-live" target="_blank" rel="noopener" style="display:none">📺 Live on YouTube <span class="live-dot"></span></a>
   <button class="nav-item acct" data-go="screen-profile">📊 Stats</button>
   <button class="nav-item acct" data-go="screen-friends">👥 Friends <span class="nav-badge" id="badge-friends"></span></button>
+  <button class="nav-item" data-go="lab" title="Follow a game played at a table: enter the rolls, get the best plays">🔬 Analyze live</button>
   <button class="nav-item" data-go="screen-leaderboard">🏆 Leaderboard</button>
   <button class="nav-item" data-go="screen-league">🏟 Marble League</button>
   <button class="nav-item" data-go="screen-board">🎨 Board</button>
@@ -328,13 +329,14 @@
     </div>
     <div id="analysis-panel" style="display:none">
       <div class="ap-head">
-        <h2>Game Analysis <span class="ap-spinner" title="Analysing…"></span></h2>
+        <h2><span id="ap-title">Game Analysis</span> <span class="ap-spinner" title="Analysing…"></span></h2>
         <span class="ap-head-btns">
           <button id="btn-ap-dice" class="link-btn" title="Check every roll against the dice fixed before the game">Verify dice</button>
           <button id="btn-ap-copy" class="link-btn" title="Copy the move log (to paste or save)">Copy log</button>
           <button id="btn-close-analysis" class="secondary" title="Back to the game (Esc)">Close</button>
         </span>
       </div>
+      <div id="lab-box" style="display:none"></div>
       <div id="ap-games" class="tabs" style="display:none; flex-wrap: wrap"></div>
       <div id="ap-summary"></div>
       <div id="ap-chart"></div>
